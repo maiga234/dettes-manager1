@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dette Manager</title>
+<style>
+:root{--n:#0B1730;--n2:#142544;--g:#D4AF37;--gl:#E8D18A;--bg:#F4F6FA}
+*{box-sizing:border-box}body{margin:0;font:16px system-ui,sans-serif;background:var(--bg);color:var(--n)}
+header{background:var(--n);color:#fff;padding:14px 16px;border-bottom:4px solid var(--g)}h1{margin:0;font-size:20px;color:var(--gl)}
+nav{display:flex;gap:4px;overflow-x:auto;background:var(--n2);padding:8px;position:sticky;top:0}
+nav button{background:none;color:#fff;white-space:nowrap}nav button.on{background:var(--g);color:var(--n)}
+main{max-width:900px;margin:auto;padding:14px}
+button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:10px 14px;background:var(--g);color:var(--n);cursor:pointer}
+button.s{padding:6px 10px;font-size:14px;background:var(--bg);margin:2px}
+.c{background:#fff;border-radius:10px;padding:14px;margin-bottom:14px}h2{margin:0 0 10px;font-size:18px}
+.k{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}.k div{background:#fff;border-radius:10px;padding:12px;border-left:4px solid var(--g);font-size:14px}.k b{display:block;font-size:20px}
+form,.r{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;align-items:end}form .f{grid-column:1/-1}
+label{font-size:13px;display:block}input,select{width:100%;font:inherit;padding:9px;border:1px solid #c5ccd9;border-radius:8px;background:#fff}
+.t{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:7px;border-bottom:1px solid #e3e7ef}th{background:var(--n);color:var(--gl)}
+#msg{position:fixed;bottom:14px;left:14px;right:14px;max-width:500px;margin:auto;background:var(--n);color:#fff;padding:12px;border-radius:8px;display:none}
+#fac{display:none}
+.rec{border:2px solid var(--n);border-top:10px solid var(--n);border-radius:8px;padding:16px;background:#fff}.big{font-size:22px;border-top:3px solid var(--g);padding-top:8px}
+@media print{header,nav,main>*:not(#fac),.np,#msg{display:none!important}body{background:#fff}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style></head><body>
+<header><h1 id="nom">Dette Manager</h1></header><nav id="nav"></nav>
+<main><div id="fac" class="c"></div><div id="v"></div></main><div id="msg" role="status"></div>
+<script>
+const KEY='detteManager1';
+const PRODUITS=['Gros piment','Petit piment','Poivrons','Concombre','Laitue','Pastèque','Melons','Choux','Poissons-chat','Céleri','Papayes','Betteraves','Oignons','Gombo'];
+let D={shop:{nom:'',tel:''},prods:PRODUITS.slice(),buys:[],sales:[],pays:[],seq:0};
+/*LOGIC*/
+const total=s=>s.items.reduce((a,i)=>a+Math.round(i.q*i.pu),0);
+const rembourse=s=>D.pays.filter(p=>p.sale===s.id).reduce((a,p)=>a+p.amt,0);
+const reste=s=>s.cancel?0:total(s)-s.paid-rembourse(s);
+const stock=p=>Math.round((D.buys.filter(b=>b.p===p).reduce((a,b)=>a+b.q,0)-D.sales.filter(s=>!s.cancel).flatMap(s=>s.items).filter(i=>i.p===p).reduce((a,i)=>a+i.q,0))*1000)/1000;
+function addSale(s){
+  if(!s.items.length)return 'Ajoutez au moins un produit.';
+  const need={};
+  for(const i of s.items){if(!(i.q>0&&i.pu>0))return 'Quantité et prix doivent être positifs.';need[i.p]=(need[i.p]||0)+i.q}
+  for(const p in need)if(need[p]>stock(p))return 'Stock insuffisant pour '+p+' (disponible : '+stock(p)+').';
+  if(!(s.paid>=0&&s.paid<=total(s)))return 'Le montant payé doit être entre 0 et le total.';
+  if(s.paid<total(s)&&!s.client)return 'Indiquez le nom du client pour une dette.';
+  s.id=s.no=++D.seq;D.sales.push(s);return '';
+}
+function addPay(p){
+  const s=D.sales.find(x=>x.id===p.sale);
+  if(!s)return 'Choisissez une dette.';
+  if(!(p.amt>0))return 'Saisissez un montant positif.';
+  if(p.amt>reste(s))return 'Le montant dépasse le reste ('+reste(s)+' FCFA).';
+  p.id=p.no=++D.seq;D.pays.push(p);return '';
+}
+function delBuy(id){
+  const b=D.buys.find(x=>x.id===id);
+  if(stock(b.p)<b.q)return 'Impossible : une partie de cet achat est déjà vendue.';
+  D.buys=D.buys.filter(x=>x!==b);return '';
+}
+/*END*/
+const $=id=>document.getElementById(id);
+const esc=t=>String(t??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const F=n=>n.toLocaleString('fr-FR')+' FCFA';
+const jour=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)};
+const dt=d=>d.split('-').reverse().join('/');
+let page='Accueil',lignes=1;
+function msg(t){$('msg').textContent=t;$('msg').style.display='block';clearTimeout(msg.t);msg.t=setTimeout(()=>$('msg').style.display='none',4000)}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){msg('Attention : données non enregistrées. Ouvrez le fichier dans un navigateur normal.')}}
+function done(err,ok){if(err){msg(err);return false}save();render();msg(ok);return true}
+const tab=(h,rows)=>rows.length?`<div class="t"><table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</table></div>`:'<p>Rien à afficher pour le moment.</p>';
+const card=(t,c)=>`<section class="c"><h2>${t}</h2>${c}</section>`;
+const champ=(l,n,type='text',extra='')=>`<label>${l}<input name="${n}" type="${type}" ${extra}></label>`;
+const opts=()=>D.prods.map(p=>`<option>${esc(p)}</option>`).join('');
+const nb='min="0.001" step="any" required',ar='min="1" step="1" required';
+const dette=s=>[s.no,dt(s.date),esc(s.client),F(total(s)),F(total(s)-reste(s)),`<b>${F(reste(s))}</b>`,`<button class="s" onclick="factureVente(${s.id})">Facture</button>${s.tel?`<button class="s" onclick="wa(${s.id})">WhatsApp</button>`:''}`];
+const HD=['N°','Date','Client','Total','Payé','Reste',''];
+const VUES={
+Accueil(){const du=D.sales.filter(s=>reste(s)>0),sum=(a,f)=>a.reduce((t,x)=>t+f(x),0),v=D.sales.filter(s=>!s.cancel);
+return `<div class="k">${[['Reste à récupérer',sum(du,reste)],['Ventes',sum(v,total)],['Argent encaissé',sum(v,s=>s.paid)+sum(D.pays,p=>p.amt)],['Achats',sum(D.buys,b=>Math.round(b.q*b.cu))]].map(x=>`<div>${x[0]}<b>${F(x[1])}</b></div>`).join('')}</div>`
++card('Stock disponible',tab(['Produit','Quantité'],D.prods.filter(p=>D.buys.some(b=>b.p===p)).map(p=>[esc(p),stock(p)||'<b>Épuisé</b>'])))
++card('Réglages et sauvegarde',`<div class="r"><label>Nom du commerce<input id="sn" value="${esc(D.shop.nom)}"></label><label>Téléphone<input id="st" value="${esc(D.shop.tel)}"></label><label>Nouveau produit<input id="np"></label><button onclick="reglages()">Enregistrer</button><button onclick="exporter()">Sauvegarder les données</button><label>Restaurer une sauvegarde<input type="file" accept=".json" onchange="restaurer(this)"></label></div>`)},
+Achats(){return card('Nouvel achat de marchandises',`<form onsubmit="achat(event)"><label>Produit<select name="p">${opts()}</select></label>${champ('Quantité','q','number',nb)}<label>Unité<select name="u"><option>kg<option>pièce<option>sac<option>carton<option>caisse</select></label>${champ("Coût d'une unité",'cu','number',ar)}${champ('Fournisseur','sup')}${champ('Date','date','date',`value="${jour()}" required`)}<button>Enregistrer l'achat</button></form><p><small>Pour un même produit, gardez toujours la même unité.</small></p>`)
++card('Historique des achats',tab(['Date','Produit','Quantité','Total','Fournisseur',''],D.buys.slice().reverse().map(b=>[dt(b.date),esc(b.p),b.q+' '+esc(b.u),F(Math.round(b.q*b.cu)),esc(b.sup),`<button class="s" onclick="suppr('buy',${b.id})">Supprimer</button>`])))},
+Ventes(){return card('Nouvelle vente',`<form onsubmit="vente(event)">${champ('Client (obligatoire si dette)','client')}${champ('Téléphone (avec 223)','tel','tel')}${champ('Date','date','date',`value="${jour()}" required`)}<div class="f" id="lg"></div><button type="button" class="s" onclick="ligne()">Ajouter un produit</button><p class="f">Total : <b id="tt">0 FCFA</b></p>${champ('Montant payé maintenant','paid','number','min="0" step="1" required')}<button>Enregistrer la vente</button></form>`)
++card('Historique des ventes',tab(HD.concat(''),D.sales.slice().reverse().map(s=>dette(s).concat(s.cancel?'Annulée':`<button class="s" onclick="suppr('sale',${s.id})">Annuler</button>`))))},
+Dettes(){return card('Dettes en cours',tab(HD,D.sales.filter(s=>reste(s)>0).map(dette)))+card('Dettes soldées',tab(HD,D.sales.filter(s=>!s.cancel&&reste(s)===0&&D.pays.some(p=>p.sale===s.id)).map(dette)))},
+Remboursements(){const du=D.sales.filter(s=>reste(s)>0);return card('Nouveau remboursement',du.length?`<form onsubmit="paiement(event)"><label>Dette<select name="sale">${du.map(s=>`<option value="${s.id}">${esc(s.client)}, n° ${s.no}, reste ${F(reste(s))}</option>`).join('')}</select></label>${champ('Montant remboursé','amt','number',ar)}<label>Mode<select name="mode"><option>Espèces<option>Orange Money<option>Moov Money<option>Virement bancaire<option>Autre</select></label>${champ('Date','date','date',`value="${jour()}" required`)}<button>Enregistrer le remboursement</button></form>`:'<p>Aucune dette à rembourser.</p>')
++card('Historique des remboursements',tab(['Date','Client','Montant','Mode',''],D.pays.slice().reverse().map(p=>[dt(p.date),esc(D.sales.find(s=>s.id===p.sale).client),F(p.amt),esc(p.mode),`<button class="s" onclick="factureRemb(${p.id})">Facture</button><button class="s" onclick="suppr('pay',${p.id})">Supprimer</button>`])))}
+};
+function render(){$('nom').textContent=D.shop.nom||'Dette Manager';
+$('nav').innerHTML=Object.keys(VUES).map(k=>`<button class="${k===page?'on':''}" onclick="aller('${k}')">${k}</button>`).join('');
+$('v').innerHTML=VUES[page]();if(page==='Ventes')ligne()}
+function aller(p){page=p;$('fac').style.display='none';render()}
+function ligne(){const d=document.createElement('div');d.className='r l';d.innerHTML=`<label>Produit<select class="p">${opts()}</select></label><label>Quantité<input class="q" type="number" ${nb}></label><label>Prix d'une unité<input class="pu" type="number" ${ar}></label><button type="button" class="s">Retirer</button>`;d.querySelector('button').onclick=()=>{d.remove();somme()};d.oninput=somme;$('lg').appendChild(d)}
+const lire=()=>[...document.querySelectorAll('.l')].map(l=>({p:l.querySelector('.p').value,q:+l.querySelector('.q').value,pu:+l.querySelector('.pu').value}));
+function somme(){$('tt').textContent=F(total({items:lire()}))}
+const form=e=>{e.preventDefault();return Object.fromEntries(new FormData(e.target))};
+function achat(e){const o=form(e);D.buys.push({...o,id:++D.seq,q:+o.q,cu:+o.cu});done('','Achat enregistré, stock augmenté.')}
+function vente(e){const o=form(e),s={client:o.client.trim(),tel:o.tel.replace(/\D/g,''),date:o.date,paid:+o.paid,items:lire()};if(done(addSale(s),'Vente enregistrée.'))factureVente(s.id)}
+function paiement(e){const o=form(e),p={sale:+o.sale,amt:+o.amt,mode:o.mode,date:o.date};if(done(addPay(p),'Remboursement enregistré.'))factureRemb(p.id)}
+function suppr(t,id){if(!confirm('Confirmer ?'))return;
+if(t==='buy')return done(delBuy(id),'Achat supprimé, stock recalculé.');
+if(t==='pay'){D.pays=D.pays.filter(p=>p.id!==id);return done('','Remboursement supprimé, reste recalculé.')}
+if(D.pays.some(p=>p.sale===id))return msg("Supprimez d'abord les remboursements de cette vente.");
+D.sales.find(s=>s.id===id).cancel=true;done('','Vente annulée, stock remis.')}
+function montrer(titre,corps){$('fac').innerHTML=`<div class="rec"><h2>${esc(D.shop.nom||'Dette Manager')}</h2><p>${esc(D.shop.tel)}</p><h2>${titre}</h2>${corps}</div><p class="np"><button onclick="print()">Imprimer ou enregistrer en PDF</button> <button class="s" onclick="document.getElementById('fac').style.display='none'">Fermer</button></p>`;$('fac').style.display='block';scrollTo(0,0)}
+function factureVente(id){const s=D.sales.find(x=>x.id===id);montrer(`Facture de vente n° ${s.no}${s.cancel?' (annulée)':''}`,`<p>${dt(s.date)}<br>Client : ${esc(s.client||'Comptant')} ${esc(s.tel)}</p>`+tab(['Produit','Quantité','Prix','Total'],s.items.map(i=>[esc(i.p),i.q,F(i.pu),F(Math.round(i.q*i.pu))]))+`<p>Total : <b>${F(total(s))}</b><br>Avance : ${F(s.paid)}<br>Remboursé : ${F(rembourse(s))}</p><p class="big">Reste à payer : <b>${F(reste(s))}</b></p>`)}
+function factureRemb(id){const p=D.pays.find(x=>x.id===id),s=D.sales.find(x=>x.id===p.sale);
+const apres=total(s)-s.paid-D.pays.filter(x=>x.sale===s.id&&x.id<=p.id).reduce((a,x)=>a+x.amt,0);
+montrer(`Facture de remboursement n° ${p.no}`,`<p>${dt(p.date)}<br>Client : ${esc(s.client)}<br>Dette : vente n° ${s.no}<br>Mode : ${esc(p.mode)}</p><p>Montant de la dette : ${F(total(s))}<br>Montant remboursé : <b>${F(p.amt)}</b></p><p class="big">Reste à payer : <b>${F(apres)}</b>${apres?'':' (dette soldée)'}</p>`)}
+function wa(id){const s=D.sales.find(x=>x.id===id),r=reste(s);open(`https://wa.me/${s.tel}?text=`+encodeURIComponent(r?`Bonjour ${s.client}, votre solde restant auprès de notre commerce est de ${F(r)}. Merci pour votre confiance.`:`Bonjour ${s.client}, votre dette n° ${s.no} est entièrement soldée. Merci pour votre confiance.`))}
+function reglages(){D.shop={nom:$('sn').value.trim(),tel:$('st').value.trim()};const n=$('np').value.trim();if(n&&!D.prods.some(p=>p.toLowerCase()===n.toLowerCase()))D.prods.push(n);done('','Réglages enregistrés.')}
+function exporter(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(D)],{type:'application/json'}));a.download='sauvegarde-dettes-'+jour()+'.json';a.click()}
+async function restaurer(i){try{const x=JSON.parse(await i.files[0].text());if(!['prods','buys','sales','pays'].every(k=>Array.isArray(x[k]))||!x.shop)throw 0;if(confirm('Remplacer toutes les données actuelles ?')){D=x;done('','Données restaurées.')}}catch(e){msg("Ce fichier n'est pas une sauvegarde valide.")}}
+try{const x=localStorage.getItem(KEY);if(x)D=JSON.parse(x)}catch(e){}
+render();
+</script></body></html>
